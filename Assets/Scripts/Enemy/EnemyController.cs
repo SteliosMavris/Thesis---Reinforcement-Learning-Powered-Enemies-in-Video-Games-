@@ -3,6 +3,7 @@ using UnityEngine.AI;
 
 public class EnemyController : MonoBehaviour
 {
+    private static readonly int IsBlockingHash = Animator.StringToHash("isBlocking");
     private static readonly int DieHash = Animator.StringToHash("Die");
     private static readonly int AttackHash = Animator.StringToHash("Attack");
     private static readonly int AttackSpeedHash = Animator.StringToHash("AttackSpeed");
@@ -20,6 +21,8 @@ public class EnemyController : MonoBehaviour
     [SerializeField] private float meleeRange;
     [SerializeField] private float attackSpeed;
     [SerializeField] private float attackCooldown;
+    [SerializeField] private float attackRotationSpeed = 360f;
+    public bool isTurningToAttack = false;
     public AIState currentState;
     private EnemyState enemyState;
     private NavMeshAgent agent;
@@ -31,6 +34,7 @@ public class EnemyController : MonoBehaviour
     private float distance;
     private bool leftPatrol = false;
     private bool isAttacking = false;
+    private bool isBlocking = false;
     private CharacterController characterController;
     void Awake()
     {
@@ -49,11 +53,20 @@ public class EnemyController : MonoBehaviour
     // Update is called once per frame
     void Update()
     {   
-        if(isAttacking)
+        // Pending attack
+        if (isTurningToAttack)
+        {
+            RotateBeforeAttack();
             return;
-        
+        }
+
+        // No additional calculations while attacking
+        if (isAttacking)
+            return;
+
         currentState = enemyState.GetState();
         
+        // If enemy dead, trigger death logic
         if(currentState == AIState.Dead)
         {
             animator.SetFloat(SpeedHash, 0);
@@ -61,6 +74,7 @@ public class EnemyController : MonoBehaviour
             return;
         }
 
+        // If player is dead, no reason to keep walking
         if (playerState.GetHealth() <= 0)
         {
             animator.SetFloat(SpeedHash, 0);
@@ -77,7 +91,6 @@ public class EnemyController : MonoBehaviour
                 break;
             case AIState.Chase:
                 agent.speed = chaseSpeed;
-                animator.SetFloat(SpeedHash, agent.speed);
                 Chase();
                 break;
             case AIState.Flee:
@@ -89,11 +102,14 @@ public class EnemyController : MonoBehaviour
     }
     void Patrol()
     {
+        // Recalculate where the nearest patrol point is
         if (leftPatrol)
         {
             agent.ResetPath();
             SetNextWaypoint();
         }
+
+        // Keep patrolling with the intended route
         else if (!agent.pathPending && agent.remainingDistance < 0.5f)
         {
             SetNextWaypoint();
@@ -102,48 +118,117 @@ public class EnemyController : MonoBehaviour
     
     void Chase()
     {
-        distance = Vector3.Distance(
-            transform.position,
-            player.transform.position
-        );
+        distance = enemyState.GetDistance();
 
         leftPatrol = true;
-
-        if (distance <= meleeRange)
+        
+        // Can't interact with player yet, keep chasing
+        if (distance > meleeRange)
         {
-            agent.ResetPath();
-            agent.isStopped = true;
-
-            animator.SetFloat(SpeedHash, 0f);
-
-            if (Time.time >= nextAttackTime &&
-                playerState.GetHealth() > 0)
+            // In case enemy hasn't stopped blocking while player is away
+            if (isBlocking)
             {
-                Attack();
+                Unblock();
             }
-        }
-        else
-        {
+
+            isTurningToAttack = false;
+
+            agent.updateRotation = true;
             agent.isStopped = false;
             agent.speed = chaseSpeed;
+
+            animator.SetFloat(SpeedHash, chaseSpeed, 0.1f, Time.deltaTime);
             agent.SetDestination(player.transform.position);
         }
+
+        // Can either Attack, Block or Unblock
+        else  
+        {
+            // Conditions to block/unblock
+            // If player is in range and is attacking, block
+            if (!IsAttackingAnimation()
+                && player.GetComponent<PlayerController>().IsAttackingAnimation()
+                && !isAttacking //maybe remove?
+                && enemyState.HasEnoughStamina(1))
+            {
+                Block();
+            }
+
+            // If player isn't attacking, no reason to keep blocking
+            else if(isBlocking 
+               && !player.GetComponent<PlayerController>().IsAttackingAnimation())
+            {
+                Unblock();
+            }
+
+            // Interested in Attacking
+            else if(!isBlocking)
+            {
+                animator.SetFloat(SpeedHash, 0f, 0.1f, Time.deltaTime);
+
+                agent.isStopped = true;
+                agent.ResetPath();
+                agent.velocity = Vector3.zero;
+                agent.updateRotation = false;
+
+                isTurningToAttack = true;
+            }
+        }
+        
     }
 
     void Flee()
     {
+        // Run in the opposite direction of which the player is approaching from
         leftPatrol = true;
         Vector3 fleeDir = transform.position - player.transform.position;
         Vector3 destination = transform.position + fleeDir.normalized * 10;
         agent.SetDestination(destination);
     }
     
+    private void RotateBeforeAttack()
+    {
+        // Finish attack logic early if player is no longer in range
+        if(enemyState.GetDistance() > meleeRange)
+        {
+            isTurningToAttack = false;
+            FinishAttack();
+            return;
+        }
+
+        Vector3 direction = player.transform.position - transform.position;
+        direction.y = 0f;
+
+        // Rotation needed negligible
+        if (direction.sqrMagnitude < 0.001f)
+            return;
+
+        // Get rotation needed to face player
+        Quaternion targetRotation = Quaternion.LookRotation(direction);
+
+        // Apply rotation smoothly over time
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation,
+            targetRotation,
+            attackRotationSpeed * Time.deltaTime
+        );
+
+        // Check whether the enemy is facing the player and has stamina to attack
+        if (Quaternion.Angle(transform.rotation, targetRotation) < 1f 
+            && enemyState.HasEnoughStamina(enemyState.GetAttackCost()))
+        {
+            isTurningToAttack = false;
+            Attack();
+        }
+    }
+
     public void Attack()
     {
+
         if (isAttacking || distance > meleeRange)
             return;
 
-        Debug.Log("Attacking!");
+        enemyState.ReduceStamina(enemyState.GetAttackCost());
 
         isAttacking = true;
         nextAttackTime = Time.time + attackCooldown;
@@ -165,7 +250,52 @@ public class EnemyController : MonoBehaviour
         isAttacking = false;
 
         characterController.enabled = true;
+
+        agent.updateRotation = true;
         agent.isStopped = false;
+    }
+    
+    public bool IsAttackingAnimation()
+    {
+
+        // if currently changing states, gameobject can either still be exiting or entering attack animation
+        if (animator.IsInTransition(0))
+        {
+            return animator.GetCurrentAnimatorStateInfo(0).IsName("Attack")
+                || animator.GetNextAnimatorStateInfo(0).IsName("Attack");
+        }
+
+        // otherwise directly check if gameobject is already attacking
+        return animator.GetCurrentAnimatorStateInfo(0).IsName("Attack");
+    }
+
+    public void Block()
+    {
+        if (isBlocking)
+            return;
+
+        isBlocking = true;
+
+        agent.isStopped = true;
+        agent.ResetPath();
+        agent.velocity = Vector3.zero;
+
+        animator.SetFloat(SpeedHash, 0f);
+
+        animator.SetBool(IsBlockingHash, true);
+    }
+
+    public void Unblock()
+    {
+        if (!isBlocking)
+            return;
+
+        isBlocking = false;
+
+        animator.SetBool(IsBlockingHash, false);
+
+        agent.isStopped = false;
+        agent.updateRotation = true;
     }
 
     void Die()

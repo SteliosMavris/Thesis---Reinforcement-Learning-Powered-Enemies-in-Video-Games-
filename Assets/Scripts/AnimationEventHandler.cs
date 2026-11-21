@@ -31,8 +31,13 @@ public class AnimationEventHandler : MonoBehaviour
         {
             isAttackingPlayer = false;
             GameObject player = GameObject.FindGameObjectWithTag("Player");
-            AttackDetection attackDetection = player.GetComponentInChildren<AttackDetection>();
-            AttackDetection.ResetAttack(attackDetection);
+            AttackDetection[] attackDetections =
+            player.GetComponentsInChildren<AttackDetection>(true);
+
+            foreach (AttackDetection attackDetection in attackDetections)
+            {
+                AttackDetection.ResetAttack(attackDetection);
+            }
         } 
     }
 
@@ -52,8 +57,13 @@ public class AnimationEventHandler : MonoBehaviour
         {
             isAttackingEnemy = false;
             GameObject enemy = GameObject.FindGameObjectWithTag("Enemy");
-            AttackDetection attackDetection = enemy.GetComponentInChildren<AttackDetection>();
-            AttackDetection.ResetAttack(attackDetection);
+            AttackDetection[] attackDetections =
+            enemy.GetComponentsInChildren<AttackDetection>(true);
+
+            foreach (AttackDetection attackDetection in attackDetections)
+            {
+                AttackDetection.ResetAttack(attackDetection);
+            }
         }
     }
 
@@ -67,7 +77,6 @@ public class AnimationEventHandler : MonoBehaviour
 
     public void OnAttackAnimationFinishedPlayer()
     {
-        Debug.Log("Finished Attack");
         isAttackingPlayer = false;
         if (characterControllerPlayer != null)
             characterControllerPlayer.enabled = true;
@@ -76,7 +85,6 @@ public class AnimationEventHandler : MonoBehaviour
 
     public void OnAttackAnimationFinishedEnemy()
     {
-        Debug.Log("Finished Attack");
         isAttackingEnemy = false;
         if (characterControllerEnemy != null)
             characterControllerEnemy.enabled = true;

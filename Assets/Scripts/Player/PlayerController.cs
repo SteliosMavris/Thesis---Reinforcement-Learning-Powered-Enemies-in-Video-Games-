@@ -1,3 +1,4 @@
+using System.Net;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -27,6 +28,7 @@ public class PlayerController : MonoBehaviour
 
     private bool isAttacking;
     private bool isBlocking;
+    private WeaponType weaponType;
     private float nextAttackTime;
     private Vector3 direction;
     private Vector3 downwardSpeed;
@@ -86,14 +88,11 @@ public class PlayerController : MonoBehaviour
             if (direction != Vector3.zero)
                 transform.forward = direction;
         }
-        else
-        {
-            
-        }
 
         isAttacking = AnimationEventHandler.Instance.GetIsAttackingPlayer();
         isBlocking = AnimationEventHandler.Instance.GetIsBlockingPlayer();
-
+        weaponType = WeaponManager.Instance.GetWeaponType();
+        
         if(Mouse.current == null)
             return;
 
@@ -101,7 +100,9 @@ public class PlayerController : MonoBehaviour
         if (!isAttacking 
             && characterController.enabled == true
             && Mouse.current.leftButton.wasPressedThisFrame
-            && !isBlocking)
+            && !isBlocking
+            && PlayerState.Instance.HasEnoughStamina(
+                WeaponManager.Instance.GetWeaponStaminaCost()))
         {
             Attack();
             return;
@@ -109,46 +110,52 @@ public class PlayerController : MonoBehaviour
         
         // Conditions to block/unblock
         if (!IsAttackingAnimation()
-            && !isAttacking
+            && !isAttacking //maybe remove?
             && Mouse.current != null
-            && WeaponManager.Instance.IsHoldingSwordShield())
+            && weaponType == WeaponType.Sword)
         {
-            if (Mouse.current.rightButton.isPressed)
-            {
-                Block();
-            }
-            else if (!Mouse.current.rightButton.isPressed && isBlocking)
+            if ((!Mouse.current.rightButton.isPressed || !PlayerState.Instance.HasEnoughStamina(1)) 
+                && isBlocking)
             {
                 Unblock();
+            }
+            else if (Mouse.current.rightButton.isPressed && PlayerState.Instance.HasEnoughStamina(1))
+            {
+                Block();
             }
         }
         
     }
 
-    private bool IsAttackingAnimation()
+    public bool IsAttackingAnimation()
     {
+
+        // if currently changing states, gameobject can either still be exiting or entering attack animation
         if (animator.IsInTransition(0))
         {
             return animator.GetCurrentAnimatorStateInfo(0).IsName("Attack")
                 || animator.GetNextAnimatorStateInfo(0).IsName("Attack");
         }
 
+        // otherwise directly check if gameobject is already attacking
         return animator.GetCurrentAnimatorStateInfo(0).IsName("Attack");
     }
 
     public void Attack()
     {
-        Debug.Log("Attacking");
         if (isAttacking)
             return;
         
         characterController.enabled = false;
 
+        // Stamina cost for attacking
+        PlayerState.Instance.ReduceStamina(WeaponManager.Instance.GetWeaponStaminaCost());
+
         isAttacking = true;
         isBlocking = false;
         canSwapWeapons = false;
         
-        if(WeaponManager.Instance.IsHoldingSwordShield() == true)
+        if(WeaponManager.Instance.GetWeaponType() == WeaponType.Sword)
             animator.SetBool(isBlockingHash, false);
 
         animator.SetFloat(SpeedHash, 0f);
@@ -161,7 +168,6 @@ public class PlayerController : MonoBehaviour
 
     public void Block()
     {
-        Debug.Log("Blocking");
         characterController.enabled = false;
         
         isBlocking = true;
@@ -174,7 +180,6 @@ public class PlayerController : MonoBehaviour
 
     public void Unblock()
     {
-        Debug.Log("Stopped Blocking");
         isBlocking = false;
         canSwapWeapons = true;
 

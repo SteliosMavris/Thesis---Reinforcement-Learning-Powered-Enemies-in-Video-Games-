@@ -34,6 +34,7 @@ public class AttackDetection : MonoBehaviour
             isAttacking = AnimationEventHandler.Instance.GetIsAttackingEnemy();
         }
 
+        // No reason to detect attacks if either hitboxes not active, attack was blocked or damage already was applied
         if (!isAttacking || damageBlocked || appliedDamage)
             return;
 
@@ -41,19 +42,46 @@ public class AttackDetection : MonoBehaviour
         if (other.CompareTag("Shieldbox"))
         {
             bool isBlocking = false;
-
+            PlayerState player = null;
+            EnemyState enemy = null;
+            
             if (other.GetComponentInParent<PlayerState>() != null)
-                isBlocking = AnimationEventHandler.Instance.GetIsBlockingPlayer();
-
-            else if (other.GetComponentInParent<EnemyState>() != null)
-                isBlocking = AnimationEventHandler.Instance.GetIsBlockingEnemy();
-
-            if (isBlocking)
             {
-                damageBlocked = true;
-                Debug.Log("Attack Blocked!");
+                isBlocking = AnimationEventHandler.Instance.GetIsBlockingPlayer();
+                player = other.GetComponentInParent<PlayerState>();
+                enemy = GetComponentInParent<EnemyState>();                
             }
 
+            else if (other.GetComponentInParent<EnemyState>() != null)
+            {
+                isBlocking = AnimationEventHandler.Instance.GetIsBlockingEnemy();
+                player = GetComponentInParent<PlayerState>();
+                enemy = other.GetComponentInParent<EnemyState>();
+
+                Debug.Log("Enemy shield detected");
+                Debug.Log("Enemy blocking: " + isBlocking);
+                Debug.Log("Enemy reference: " + enemy);
+            }
+
+            // Check if attack collided while other gameobject's shieldbox was active
+            if (isBlocking)
+            {
+                if(other.GetComponentInParent<PlayerState>() != null)
+                {
+                    player.ReduceStamina(enemy.GetStrength());
+                }
+                else if(other.GetComponentInParent<EnemyState>() != null)
+                {
+                    Debug.Log("Enemy lost stamina from blocking!");
+                    Debug.Log("Weapon damage: " + WeaponManager.Instance.GetWeaponDamage());
+                    Debug.Log("Stamina before: " + enemy.GetStamina());
+                    enemy.ReduceStamina(WeaponManager.Instance.GetWeaponDamage());
+                    Debug.Log("Stamina after: " + enemy.GetStamina());
+                }
+                damageBlocked = true;
+            }
+
+            // Will keep returning until attack collides with target's hurtbox
             return;
         }
 
@@ -67,7 +95,6 @@ public class AttackDetection : MonoBehaviour
                 if (enemy != null)
                 {
                     enemy.ReduceHealth(WeaponManager.Instance.GetWeaponDamage());
-                    Debug.Log("Attacked Enemy");
                 }
             }
             else if (targetTag == "Player")
@@ -78,19 +105,19 @@ public class AttackDetection : MonoBehaviour
                 if (player != null && enemy != null)
                 {
                     player.ReduceHealth(enemy.GetStrength());
-                    Debug.Log("Attacked Player");
                 }
             }
 
+            // Remember that health was deducted so same attack won't damage same target twice
             appliedDamage = true;
         }
     }
 
+    // When attack animation finishes, this method is called to reset flags that prevent additional damage
     public static void ResetAttack(AttackDetection thisGameobject)
     {
         thisGameobject.appliedDamage = false;
         thisGameobject.damageBlocked = false;
-        Debug.Log("Reset Attack");
     }
 
 }
