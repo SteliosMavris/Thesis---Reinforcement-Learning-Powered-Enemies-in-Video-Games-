@@ -8,9 +8,9 @@ public class PlayerState : MonoBehaviour
 {
     [SerializeField] private int health;
     [SerializeField] private int maxHealth;
-    [SerializeField] private int stamina;
-    [SerializeField] private int maxStamina;
-    [SerializeField] private int staminaRecoverAmount;
+    [SerializeField] private float stamina;
+    [SerializeField] private float maxStamina;
+    [SerializeField] private float staminaRecoverAmount;
     [SerializeField] private float blockingRecoveryMultiplier;
     [SerializeField] private float defaultStaminaRecoveryRate;
     private float staminaRecoveryRate;
@@ -104,7 +104,7 @@ public class PlayerState : MonoBehaviour
         }
     }
 
-    private void RecoverStamina(int staminaGain)
+    private void RecoverStamina(float staminaGain)
     {
         if(stamina + staminaGain > maxStamina)
         {
@@ -140,7 +140,7 @@ public class PlayerState : MonoBehaviour
             maxHealth = 20;
 
         if(maxStamina <= 0)
-            maxStamina = 35;
+            maxStamina = 30;
 
         if(staminaRecoverAmount <= 0)
             staminaRecoverAmount = 2;
@@ -149,12 +149,12 @@ public class PlayerState : MonoBehaviour
             blockingRecoveryMultiplier = 0.25f;
 
         if(defaultStaminaRecoveryRate <= 0)
-            defaultStaminaRecoveryRate = 0.5f;
+            defaultStaminaRecoveryRate = 0.4f;
     }
 
     public int GetHealth() => health;
-    public int GetStamina() => stamina;
-    public bool HasEnoughStamina(int staminaCost)
+    public float GetStamina() => stamina;
+    public bool HasEnoughStamina(float staminaCost)
     {
         return stamina >= staminaCost;
     }
