@@ -5283,9 +5283,9 @@ CapsuleCollider:
   m_Enabled: 1
   serializedVersion: 2
   m_Radius: 0.14215295
-  m_Height: 0.4854534
+  m_Height: 0.6207343
   m_Direction: 1
-  m_Center: {x: 0.000000015576411, y: 0.115574665, z: 0.01166391}
+  m_Center: {x: 0.00000022647261, y: 0.1832159, z: 0.011664252}
 --- !u!114 &749459080
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5529,6 +5529,13 @@ MonoBehaviour:
   attackSpeed: 2.5
   attackCooldown: 1.5
   attackRotationSpeed: 360
+  hitTurnSpeed: 360
+  lungeTriggerDistance: 2.5
+  lungeMaxDistance: 6
+  lungeSpeed: 20
+  lungeStopDistance: 1
+  lungeMaxTime: 0.5
+  lungeAlignAngle: 10
   isTurningToAttack: 0
   currentState: 0
 --- !u!195 &973574405
