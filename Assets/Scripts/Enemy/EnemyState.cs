@@ -6,12 +6,12 @@ public class EnemyState : MonoBehaviour
 {
     [SerializeField] private int health;
     [SerializeField] private int maxHealth;
-    [SerializeField] private int stamina;
-    [SerializeField] private int maxStamina;
-    [SerializeField] private int staminaRecoverAmount;
+    [SerializeField] private float stamina;
+    [SerializeField] private float maxStamina;
+    [SerializeField] private float staminaRecoverAmount;
     [SerializeField] private float blockingRecoveryMultiplier;
     [SerializeField] private float defaultStaminaRecoveryRate;
-    [SerializeField] private int attackCost;
+    [SerializeField] private float attackCost;
     private float staminaRecoveryRate;
     private float nextStaminaRecoveryTime;
     [SerializeField] private int strength;
@@ -26,6 +26,7 @@ public class EnemyState : MonoBehaviour
     private float distance;
     private bool isAttacking;
     private bool isBlocking;
+    private bool alerted = false;
     public AIState currentState = AIState.Patrol;
     private EnemyController enemyController;
 
@@ -60,6 +61,12 @@ public class EnemyState : MonoBehaviour
 
         playerAngle = Vector3.Angle(transform.forward, dirToPlayer);
 
+        // Lose alert only if the player gets out of range
+        if (distance > detectionRange * 2f)
+        {
+            alerted = false;
+        }
+
         if (health <= 0)
         {
             currentState = AIState.Dead;
@@ -72,7 +79,24 @@ public class EnemyState : MonoBehaviour
         {
             currentState = AIState.Flee;
         }
+        else if (currentState == AIState.Flee)
+        {
+            // Keep fleeing until sufficient amount of stamina is back up (and health isn't critically low)
+            if (!HasEnoughStamina(GetAttackCost() * 3) || health < 2)
+            {
+                currentState = AIState.Flee;
+            }
+            else
+            {
+                // Recovered: resume the fight if the player is still nearby, otherwise patrol
+                currentState = distance <= detectionRange ? AIState.Chase : AIState.Patrol;
+            }
+        }
         else if (distance > detectionRange)
+        {
+            currentState = AIState.Patrol;
+        }
+        else if (distance > detectionRange && !alerted)
         {
             currentState = AIState.Patrol;
         }
@@ -81,7 +105,7 @@ public class EnemyState : MonoBehaviour
             // Keep chasing while the player remains within detection range
             currentState = AIState.Chase;
         }
-        else if (playerAngle < fieldOfView / 2)
+        else if (playerAngle < fieldOfView / 2 || alerted)
         {
             // Only use field of view when initially detecting the player
             currentState = AIState.Chase;
@@ -137,25 +161,15 @@ public class EnemyState : MonoBehaviour
             Invoke(nameof(Die), 3.5f);
         }
 
-        // When enemy gets hit, draw enemy's attention by turning towards the player
-        if(currentState == AIState.Patrol)
+        // When enemy gets hit while patrolling, alert him
+        if (currentState == AIState.Patrol && health > 0)
         {
-            Vector3 direction = player.transform.position - transform.position;
-            direction.y = 0f;
-
-            // Rotation needed negligible
-            //if (direction.sqrMagnitude < 0.001f)
-            //    return;
-
-            // Get rotation needed to face player
-            Quaternion targetRotation = Quaternion.LookRotation(direction);
-
-            // Apply rotation smoothly over time
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, 360f * Time.deltaTime);
+            alerted = true;
+            currentState = AIState.Chase;
         }
     }
 
-    private void RecoverStamina(int staminaGain)
+    private void RecoverStamina(float staminaGain)
     {
         if(stamina + staminaGain > maxStamina)
         {
@@ -169,7 +183,7 @@ public class EnemyState : MonoBehaviour
         nextStaminaRecoveryTime = Time.time + 1/staminaRecoveryRate;
     }
 
-    public void ReduceStamina(int staminaLoss)
+    public void ReduceStamina(float staminaLoss)
     {
         if(stamina < staminaLoss)
             stamina = 0;
@@ -185,31 +199,37 @@ public class EnemyState : MonoBehaviour
     void CheckDefautValues()
     {
         if(maxHealth <= 0)
-            maxHealth = 20;
+            maxHealth = 30;
 
         if(maxStamina <= 0)
-            maxStamina = 35;
+            maxStamina = 25;
 
         if(staminaRecoverAmount <= 0)
-            staminaRecoverAmount = 2;
+            staminaRecoverAmount = 1.5f;
 
         if(blockingRecoveryMultiplier <= 0)
             blockingRecoveryMultiplier = 0.25f;
 
         if(defaultStaminaRecoveryRate <= 0)
-            defaultStaminaRecoveryRate = 0.5f;
+            defaultStaminaRecoveryRate = 1f;
     
         if(attackCost <= 0)
-            attackCost = 5;
+            attackCost = 5f;
     }
 
     public int GetHealth() => health;
-    public int GetStamina() => stamina;
+    public float GetStamina() => stamina;
     public int GetStrength() => strength;
     public float GetDistance() => distance;
-    public int GetAttackCost() => attackCost;
-    public bool HasEnoughStamina(int staminaCost)
+    public float GetAttackCost() => attackCost;
+    public bool AreAttackFramesActive() => isAttacking;
+    public bool HasEnoughStamina(float staminaCost)
     {
+        if (staminaCost > maxStamina)
+        {
+            staminaCost = maxStamina;
+        }
+
         return stamina >= staminaCost;
     }
     public AIState GetState() => currentState;
