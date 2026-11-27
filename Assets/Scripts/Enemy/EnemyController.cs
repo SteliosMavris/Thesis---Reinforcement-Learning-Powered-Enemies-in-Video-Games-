@@ -22,6 +22,21 @@ public class EnemyController : MonoBehaviour
     [SerializeField] private float attackSpeed;
     [SerializeField] private float attackCooldown;
     [SerializeField] private float attackRotationSpeed = 360f;
+    [SerializeField] private float hitTurnSpeed = 360f;
+    [Header("Attack Lunge")]
+    [SerializeField] private float lungeTriggerDistance = 2.5f;
+    [SerializeField] private float lungeMaxDistance = 7f;       
+    [SerializeField] private float lungeSpeed = 12f;
+    [SerializeField] private float lungeStopDistance = 1.5f;    // keep this <= meleeRange
+    [SerializeField] private float lungeMaxTime = 0.5f;
+    [SerializeField] private float lungeAlignAngle = 10f;       // must be facing the player within this angle to launch
+
+    private bool windUpOver = false;
+    private bool hasLunged = false;
+    private bool isLunging = false;
+    private float lungeEndTime;
+
+    private bool isTurningToHitter = false;
     public bool isTurningToAttack = false;
     public AIState currentState;
     private EnemyState enemyState;
@@ -41,6 +56,16 @@ public class EnemyController : MonoBehaviour
         agent = gameObject.GetComponent<NavMeshAgent>();
         playerState = player.GetComponent<PlayerState>();
         characterController = gameObject.GetComponent<CharacterController>();
+
+        if (lungeStopDistance > meleeRange)
+        {
+            lungeStopDistance = meleeRange;
+        }
+
+        if (lungeTriggerDistance < meleeRange)
+        {
+            lungeTriggerDistance = meleeRange + 2.5f;
+        }
     }
 
     void Start()
@@ -60,9 +85,12 @@ public class EnemyController : MonoBehaviour
             return;
         }
 
-        // No additional calculations while attacking
+        // While attacking, handle wind-up tracking and lunge, then skip everything else
         if (isAttacking)
+        {
+            UpdateAttack();
             return;
+        }
 
         currentState = enemyState.GetState();
         
@@ -73,6 +101,20 @@ public class EnemyController : MonoBehaviour
             animator.SetTrigger(DieHash);
             return;
         }
+
+        if (isTurningToHitter)
+        {
+        // If detection kicked in (Chase/Flee), stop turning and let that state take over
+        if (currentState != AIState.Patrol)
+        {
+            StopTurningToHitter();
+        }
+        else
+        {
+            TurnToHitter();
+            return;
+        }
+}
 
         // If player is dead, no reason to keep walking
         if (playerState.GetHealth() <= 0)
@@ -179,8 +221,18 @@ public class EnemyController : MonoBehaviour
 
     void Flee()
     {
-        // Run in the opposite direction of which the player is approaching from
         leftPatrol = true;
+
+        if (isBlocking)
+        {
+            Unblock();
+        }
+
+        isTurningToAttack = false;
+        agent.isStopped = false;
+        agent.updateRotation = true;
+
+        // Run in the opposite direction of which the player is approaching from
         Vector3 fleeDir = transform.position - player.transform.position;
         Vector3 destination = transform.position + fleeDir.normalized * 10;
         agent.SetDestination(destination);
@@ -193,6 +245,14 @@ public class EnemyController : MonoBehaviour
         {
             isTurningToAttack = false;
             FinishAttack();
+            return;
+        }
+        // Not enough stamina to attack: stop turning so the state machine can switch to Flee
+        if (!enemyState.HasEnoughStamina(enemyState.GetAttackCost()))
+        {
+            isTurningToAttack = false;
+            agent.updateRotation = true;
+            agent.isStopped = false;
             return;
         }
 
@@ -231,6 +291,9 @@ public class EnemyController : MonoBehaviour
         enemyState.ReduceStamina(enemyState.GetAttackCost());
 
         isAttacking = true;
+        windUpOver = false;
+        hasLunged = false;
+        isLunging = false;
         nextAttackTime = Time.time + attackCooldown;
 
         agent.isStopped = true;
@@ -248,13 +311,70 @@ public class EnemyController : MonoBehaviour
     private void FinishAttack()
     {
         isAttacking = false;
-
+        isLunging = false;
         characterController.enabled = true;
 
         agent.updateRotation = true;
         agent.isStopped = false;
     }
     
+    private void UpdateAttack()
+    {
+        // Stop adjusting once attack frames start
+        if (!windUpOver && enemyState.AreAttackFramesActive())
+            windUpOver = true;
+
+        // Animation ended early, so cancel any lunge
+        if (isLunging && windUpOver && !IsAttackingAnimation())
+            isLunging = false;
+
+        Vector3 toPlayer = player.transform.position - transform.position;
+        toPlayer.y = 0f;
+        float dist = toPlayer.magnitude;
+
+        if (dist < 0.001f)
+            return;
+
+        // Rotate toward the player until the attack frames begin
+        if (!windUpOver)
+        {
+            // Calculate rotation
+            Quaternion targetRotation = Quaternion.LookRotation(toPlayer);
+            transform.rotation = Quaternion.RotateTowards(
+                transform.rotation,
+                targetRotation,
+                attackRotationSpeed * Time.deltaTime
+            );
+
+            // Launch when he faces the player and player within range to get launched at
+            if (!hasLunged
+                && dist > lungeTriggerDistance
+                && dist <= lungeMaxDistance
+                && Vector3.Angle(transform.forward, toPlayer) <= lungeAlignAngle)
+            {
+                hasLunged = true;
+                isLunging = true;
+                lungeEndTime = Time.time + lungeMaxTime;
+            }
+        }
+
+        // Lunge movement
+        if (isLunging)
+        {
+            // If reached target or finished allowed launch time 
+            if (dist <= lungeStopDistance || Time.time >= lungeEndTime)
+            {
+                isLunging = false;
+            }
+            else
+            // keep moving
+            {
+                float step = Mathf.Min(lungeSpeed * Time.deltaTime, dist - lungeStopDistance);
+                agent.Move(toPlayer.normalized * step);
+            }
+        }
+    }
+
     public bool IsAttackingAnimation()
     {
 
@@ -337,6 +457,53 @@ public class EnemyController : MonoBehaviour
         }
         destPoint = minWPIndx % waypoints.Length;
         return waypoints[minWPIndx];
+    }
+
+    // Called by EnemyState when the enemy takes damage
+    public void TurnTowardsPlayer()
+    {
+        if (isAttacking || isTurningToHitter)
+            return;
+
+        isTurningToHitter = true;
+
+        // Stop walking and take over rotation from the agent
+        agent.isStopped = true;
+        agent.updateRotation = false;
+        animator.SetFloat(SpeedHash, 0f);
+    }
+
+    private void TurnToHitter()
+    {
+        Vector3 direction = player.transform.position - transform.position;
+        direction.y = 0f;
+
+        if (direction.sqrMagnitude < 0.001f)
+        {
+            StopTurningToHitter();
+            return;
+        }
+
+        Quaternion targetRotation = Quaternion.LookRotation(direction);
+
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation,
+            targetRotation,
+            hitTurnSpeed * Time.deltaTime
+        );
+
+        // Finished facing the player
+        if (Quaternion.Angle(transform.rotation, targetRotation) < 1f)
+        {
+            StopTurningToHitter();
+        }
+    }
+
+    private void StopTurningToHitter()
+    {
+        isTurningToHitter = false;
+        agent.updateRotation = true;
+        agent.isStopped = false;
     }
 
 }
